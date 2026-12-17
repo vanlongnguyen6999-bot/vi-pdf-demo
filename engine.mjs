@@ -4,9 +4,9 @@ const adapter='https://huggingface.co/KietNguyen-92/vi-pdf-summarizer-qwen25-7b-
 let llm;
 async function load(note){
   if(llm) return llm;
-  if(!navigator.gpu || !await navigator.gpu.requestAdapter()) throw Error('Thiết bị chưa hỗ trợ WebGPU. Hãy chọn Trích câu nhanh.');
+  if(!navigator.gpu || !await navigator.gpu.requestAdapter()) throw Error('Chế độ Qwen chưa khả dụng trong trình duyệt này. Hãy chọn Trích câu nhanh.');
   const storage=await navigator.storage?.estimate();
-  if(storage && storage.quota-storage.usage<5050000000) throw Error('Cần khoảng 5 GB bộ nhớ trình duyệt trống. Hãy chọn Trích câu nhanh.');
+  if(storage && storage.quota-storage.usage<5050000000) throw Error('Trình duyệt chưa thể tải mô hình. Hãy chọn Trích câu nhanh.');
   note('Đang tải LoRA của nhóm · 323 MB');
   const response=await fetch(adapter,{credentials:'omit'});
   if(!response.ok) throw Error('Không tải được adapter từ Hugging Face.');
@@ -15,12 +15,12 @@ async function load(note){
   if(hash!=='a04737c3d4a456b44cc859fe3cb23ab30bac2c6211882bbee43056cfa85cbcb1') throw Error('Sai mã kiểm tra của LoRA.');
   const {Wllama}=await import('./wllama.js');
   const worker=new Wllama({default:new URL('./wllama.wasm',import.meta.url).href});
-  note('Đang chuẩn bị Qwen trên WebGPU…');
+  note('Đang chuẩn bị Qwen…');
   try{
     await worker.loadModelFromUrl(base,{n_ctx:4096,n_gpu_layers:99,n_threads:1,lora_adapters:[{blob:adapterGGUF(bytes),scale:1}],
       progressCallback:({loaded,total})=>note('Đang tải Qwen 7B · '+Math.round(100*loaded/(total||4683074240))+'%')});
     llm=worker;return worker;
-  }catch(err){try{await worker.exit()}catch{}throw Error('Không nạp được Qwen. Kiểm tra WebGPU, bộ nhớ và mạng. '+String(err.message).slice(0,150))}
+  }catch(err){try{await worker.exit()}catch{}throw Error('Không nạp được Qwen. Kiểm tra kết nối hoặc chọn Trích câu nhanh. '+String(err.message).slice(0,150))}
 }
 
 export function extract(text,short){
@@ -84,9 +84,9 @@ export async function handle(file,style,engine,note){
     }
   }finally{await task.destroy?.()}
   const src=pages.join('\n\n').trim();
-  if(!src)throw Error('PDF không có lớp chữ. Hãy dùng bản Gradio trên Mac để nhận dạng ảnh.');
+  if(!src)throw Error('PDF không có lớp chữ. Dùng Gradio để nhận dạng chữ trong ảnh.');
   const short=style==='news_short',live=engine==='qwen';
   const result=live?await summarize(src,short,note):{summary:extract(src,short)};
   return {...result,source_text:src,num_pages:pages.length,style,elapsed_sec:(performance.now()-start)/1000,
-    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:live?'Qwen2.5-7B · LoRA GRPO · WebGPU':'Trích câu · Trình duyệt'};
+    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:live?'Qwen2.5-7B · LoRA GRPO':'Trích câu · Trình duyệt'};
 }
