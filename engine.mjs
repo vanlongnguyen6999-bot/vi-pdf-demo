@@ -4,11 +4,11 @@ const adapter='https://huggingface.co/KietNguyen-92/vi-pdf-summarizer-qwen25-7b-
 let llm;
 async function load(note){
   if(llm) return llm;
-  if(!navigator.gpu || !await navigator.gpu.requestAdapter()) throw Error('Chế độ Qwen chưa khả dụng trong trình duyệt này. Hãy chọn Trích câu nhanh.');
+  if(!navigator.gpu || !await navigator.gpu.requestAdapter()) throw Error('Trình duyệt chưa hỗ trợ chạy Qwen. Hãy mở bản Gradio hoặc xem mẫu đã lưu.');
   const storage=await navigator.storage?.estimate();
-  if(storage && storage.quota-storage.usage<5050000000) throw Error('Trình duyệt chưa thể tải mô hình. Hãy chọn Trích câu nhanh.');
-  note('Đang tải LoRA của nhóm · 323 MB');
-  const response=await fetch(adapter,{credentials:'omit'});
+  if(storage && storage.quota-storage.usage<5050000000) throw Error('Không đủ dung lượng để tải mô hình. Hãy giải phóng dung lượng hoặc chạy Qwen bằng Gradio.');
+  note('Đang tải trọng số LoRA…');
+  const response=await fetch(adapter,{credentials:'omit'}).catch(()=>{throw Error('Không tải được LoRA. Kiểm tra kết nối và thử lại.');});
   if(!response.ok) throw Error('Không tải được adapter từ Hugging Face.');
   const bytes=await response.arrayBuffer();
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -20,26 +20,7 @@ async function load(note){
     await worker.loadModelFromUrl(base,{n_ctx:4096,n_gpu_layers:99,n_threads:1,lora_adapters:[{blob:adapterGGUF(bytes),scale:1}],
       progressCallback:({loaded,total})=>note('Đang tải Qwen 7B · '+Math.round(100*loaded/(total||4683074240))+'%')});
     llm=worker;return worker;
-  }catch(err){try{await worker.exit()}catch{}throw Error('Không nạp được Qwen. Kiểm tra kết nối hoặc chọn Trích câu nhanh. '+String(err.message).slice(0,150))}
-}
-
-export function extract(text,short){
-  const candidates=[...new Set(text.replace(/\s+/g,' ').split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(x=>x.length>=30&&x.length<1200))];
-  if(!candidates.length)return text.slice(0,600);
-  const freq=new Map(), seen=new Set(), picked=[];
-  const keys=candidates.map(s=>new Set(s.toLowerCase().match(/[\p{L}\d]{3,}/gu)||[]));
-  keys.forEach(set=>set.forEach(k=>freq.set(k,(freq.get(k)||0)+1)));
-  while(picked.length<Math.min(short?2:5,candidates.length)){
-    let best=-1,top=-1;
-    keys.forEach((set,i)=>{
-      if(picked.includes(i))return;
-      let score=0;for(const k of set)if(!seen.has(k))score+=Math.min(10,freq.get(k));
-      score=score/Math.max(1,set.size)**.75+5/(i+1)+(/\d/.test(candidates[i])?2:0);
-      if(score>top){best=i;top=score}
-    });
-    picked.push(best);keys[best].forEach(k=>seen.add(k));
-  }
-  return picked.sort((a,b)=>a-b).map(i=>candidates[i]).join(' ');
+  }catch(err){try{await worker.exit()}catch{}throw Error('Không nạp được Qwen. Kiểm tra kết nối và thử lại hoặc mở bản Gradio.')}
 }
 
 async function summarize(text,short,note){
@@ -68,7 +49,7 @@ async function summarize(text,short,note){
   return {summary:await ask(await model.detokenize(ids),false),chunks};
 }
 
-export async function handle(file,style,engine,note){
+export async function handle(file,style,note){
   if(!/\.pdf$/i.test(file.name)||file.size>20*1024*1024)throw Error('Chọn PDF có lớp chữ tối đa 20 MB.');
   const start=performance.now();
   const pdf=await import('./pdf.min.mjs');
@@ -85,8 +66,7 @@ export async function handle(file,style,engine,note){
   }finally{await task.destroy?.()}
   const src=pages.join('\n\n').trim();
   if(!src)throw Error('PDF không có lớp chữ. Dùng Gradio để nhận dạng chữ trong ảnh.');
-  const short=style==='news_short',live=engine==='qwen';
-  const result=live?await summarize(src,short,note):{summary:extract(src,short)};
+  const result=await summarize(src,style==='news_short',note);
   return {...result,source_text:src,num_pages:pages.length,style,elapsed_sec:(performance.now()-start)/1000,
-    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:live?'Qwen2.5-7B · LoRA GRPO':'Trích câu · Trình duyệt'};
+    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:'Qwen2.5-7B · LoRA GRPO'};
 }
