@@ -49,7 +49,7 @@ async function summarize(text,short,note){
   return {summary:await ask(await model.detokenize(ids),false),chunks};
 }
 
-export async function handle(file,style,note){
+export async function handle(file,style,note,code=null,signal){
   if(!/\.pdf$/i.test(file.name)||file.size>20*1024*1024)throw Error('Chọn PDF có lớp chữ tối đa 20 MB.');
   const start=performance.now();
   const pdf=await import('./pdf.min.mjs');
@@ -59,6 +59,7 @@ export async function handle(file,style,note){
   try{
     if(doc.numPages>150)throw Error('Chọn tối đa 150 trang.');
     for(let i=1;i<=doc.numPages;i++){
+      if(signal?.aborted)throw Error("Đã dừng đọc PDF.");
       note('Đọc trang '+i+' / '+doc.numPages);
       const page=await doc.getPage(i),content=await page.getTextContent();
       pages.push(content.items.map(t=>t.str||'').join(' ').replace(/\s+/g,' ').trim());page.cleanup();
@@ -66,7 +67,10 @@ export async function handle(file,style,note){
   }finally{await task.destroy?.()}
   const src=pages.join('\n\n').trim();
   if(!src)throw Error('PDF không có lớp chữ. Dùng Gradio để nhận dạng chữ trong ảnh.');
-  const result=await summarize(src,style==='news_short',note);
+  if(signal?.aborted)throw Error("Đã dừng đọc PDF.");
+  const result=code!==null
+    ? await (await import("./group.mjs?v=1")).runGroup(src,style,pages.length,code,note,signal)
+    : await summarize(src,style==='news_short',note);
   return {...result,source_text:src,num_pages:pages.length,style,elapsed_sec:(performance.now()-start)/1000,
-    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:'Qwen2.5-7B · LoRA GRPO'};
+    routes:pages.map(x=>x?'digital_fast':'blank_skipped'),engine:code!==null?'Qwen2.5-7B · LoRA GRPO · Colab':'Qwen2.5-7B · LoRA GRPO'};
 }

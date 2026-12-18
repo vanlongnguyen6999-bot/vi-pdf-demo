@@ -153,6 +153,18 @@ dt.ocr { color: #185fa5; }
   #run-form #file-name {flex-basis: 50%;}
   .mode {white-space:normal;}
 }
+
+#group-info{margin:-2px 0 16px;background:var(--tint);border:1px solid var(--tint-border);color:#123e34;border-radius:10px;padding:12px 16px}
+.group-title{display:flex;align-items:center;gap:5px 14px;flex-wrap:wrap}
+.group-title strong{font-size:1.05rem}
+.group-title span{font-size:.86rem;font-weight:650;color:var(--accent-dark)}
+#group-info p{font-size:.93rem;margin-top:4px;line-height:1.48}
+#join-panel{margin:0 0 13px;max-width:760px}
+#join-panel summary,#start-group{cursor:pointer;color:var(--accent-dark);font-size:.94rem;font-weight:600;text-underline-offset:3px}
+#join-form{margin:9px 0}
+#invitation{box-sizing:border-box;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:inherit;flex:1;min-width:0;max-width:100%}
+#status.wait{font-weight:600;color:var(--accent-dark)}
+@media(max-width:480px){#join-form input{flex-basis:100%}#group-info{padding:12px}}
 </style>
 </head>
 <body>
@@ -164,6 +176,10 @@ dt.ocr { color: #185fa5; }
   </header>
   <main class="shell">
     <section class="toolbar" aria-label="Chọn đầu vào">
+      <section id="group-info" hidden aria-labelledby="group-heading">
+        <div class="group-title"><strong id="group-heading">Phiên nhóm trên Colab</strong><span>Không cần tải mô hình</span></div>
+        <p>Trình duyệt chỉ gửi phần chữ đã mã hóa đến người điều khiển phiên và Colab khi bạn bấm tóm tắt. Tệp PDF ở lại máy bạn. Chỉ dùng liên kết từ người bạn tin cậy.</p>
+      </section>
       <form id="run-form" class="group" hidden>
         <label class="file-label main-action">Chọn PDF
           <input type="file" id="input-file" accept=".pdf">
@@ -174,8 +190,18 @@ dt.ocr { color: #185fa5; }
           <option value="news_short">1–2 câu</option>
         </select>
         <button class="primary" id="run-button" type="submit">Tóm tắt bằng Qwen</button>
+        <button type="button" id="cancel-group" hidden>Dừng chờ</button>
       </form>
       <p id="help" class="meta" style="margin-bottom:14px"></p>
+      <details id="join-panel" hidden>
+        <summary>Dùng Colab cùng nhóm</summary>
+        <p class="meta">Thành viên chỉ cần mở liên kết phiên do người điều khiển gửi. Không cần tải Qwen về thiết bị.</p>
+        <form id="join-form" class="group">
+          <input aria-label="Liên kết phiên nhóm" type="url" id="invitation" required placeholder="Dán liên kết phiên nhóm" autocomplete="off" spellcheck="false">
+          <button type="submit">Vào phiên</button>
+        </form>
+        <a id="start-group" target="_blank" rel="noopener noreferrer" href="https://colab.research.google.com/github/vanlongnguyen6999-bot/vi-pdf-demo/blob/main/Vi-PDF-Qwen-Nhom.ipynb">Mở notebook Colab để tạo phiên ↗</a>
+      </details>
       <a id="online-link" href="https://vanlongnguyen6999-bot.github.io/vi-pdf-demo/" target="_blank" rel="noopener noreferrer" hidden>Mở bản web để tóm tắt PDF mới ↗</a>
       <div class="actions">
         <div class="files">
@@ -489,12 +515,34 @@ dt.ocr { color: #185fa5; }
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    el("app-mode").textContent = app.liveEnabled ? "Qwen2.5-7B · LoRA GRPO" : "Xem kết quả ngoại tuyến";
+    const groupView = app.liveEnabled && /^#nhom(?:=|$)/.test(location.hash);
+    const code = groupView ? location.hash.slice(6) : "";
+    const goodCode = /^[a-f0-9]{32}$/.test(code);
+    let activeRequest;
+    window.addEventListener("hashchange", () => {
+      if (groupView || /^#nhom/.test(location.hash)) location.reload();
+    });
+    el("join-panel").hidden=!app.liveEnabled || (groupView && goodCode);
+    el("group-info").hidden=!groupView;
+    el("join-form").addEventListener("submit", event => {
+      event.preventDefault();
+      try {
+        const u = new URL(el("invitation").value.trim());
+        if (u.origin!=="https://vanlongnguyen6999-bot.github.io" ||
+            u.pathname!=="/vi-pdf-demo/" || !/^#nhom=[a-f0-9]{32}$/.test(u.hash)) throw Error();
+        location.hash=u.hash;
+      }catch{tell("Liên kết không hợp lệ. Hãy sao chép trọn liên kết phiên trên Colab.",true)}
+    });
+    el("cancel-group").onclick=()=>activeRequest?.abort();
+    el("app-mode").textContent = !app.liveEnabled ? "Xem kết quả ngoại tuyến" :
+      groupView ? "Qwen2.5-7B · Colab" : "Qwen2.5-7B · LoRA GRPO";
     el("online-link").hidden = app.liveEnabled;
-    el("help").textContent = app.liveEnabled
-      ? "Chọn PDF có lớp chữ, tối đa 20 MB và 150 trang. Qwen chạy trong trình duyệt ở chế độ thử nghiệm. Lần đầu cần tải mô hình."
-      : "Chọn một mẫu Qwen đã lưu hoặc nạp tệp JSON để xem kết quả và đối chiếu với tài liệu gốc.";
-    el("run-form").hidden = !app.liveEnabled;
+    el("help").textContent = !app.liveEnabled
+      ? "Chọn một mẫu Qwen đã lưu hoặc nạp tệp JSON để xem kết quả và đối chiếu với tài liệu gốc."
+      : groupView ? (goodCode ? "Chọn PDF có lớp chữ, tối đa 20 MB và 150 trang. Giữ trang này mở và chờ người điều khiển bấm xử lý trong Colab." :
+        "Liên kết phiên chưa đầy đủ. Vui lòng xin lại liên kết nhóm.")
+      : "Chọn PDF có lớp chữ, tối đa 20 MB và 150 trang. Chế độ trên thiết bị tải khoảng 4,7 GB trong lần đầu. Để dùng Colab, hãy mở liên kết nhóm.";
+    el("run-form").hidden = !app.liveEnabled || (groupView && !goodCode);
     el("unicef").addEventListener("click", showUnicef);
     el("show-source").addEventListener("click", () => setView(false));
     showPreview.addEventListener("click", () => setView(true));
@@ -596,6 +644,11 @@ dt.ocr { color: #185fa5; }
         tell("Hãy chọn một tệp PDF trước khi chạy.", true);
         return;
       }
+      if (groupView && !goodCode) {tell("Liên kết đã sai. Hãy xin lại liên kết phiên.",true);return}
+      activeRequest=new AbortController();
+      el("cancel-group").hidden=!groupView;
+      for(const name of ["library","unicef","import","history","source-file","preview-file"])el(name).disabled=true;
+      status.classList.add("wait");
       formArea.setAttribute("aria-busy","true");
       el("run-button").textContent = "Đang chạy Qwen…";
       const request = ++importing;
@@ -608,8 +661,8 @@ dt.ocr { color: #185fa5; }
         el("summary").textContent = "Kết quả sẽ hiện tại đây khi mô hình xử lý xong.";
       }
       try {
-        const {handle} = await import("./engine.mjs?v=qwen3");
-        const data=await handle(file,el("style").value,msg=>{if(request===importing)tell(msg)});
+        const {handle} = await import("./engine.mjs?v=colab1");
+        const data=await handle(file,el("style").value,msg=>{if(request===importing)tell(msg)},groupView ? code : null,activeRequest.signal);
         if (request !== importing) return;
         data.input_path = file.name;
         
@@ -627,6 +680,11 @@ dt.ocr { color: #185fa5; }
           }
         }
       } finally {
+        activeRequest=undefined;
+        status.classList.remove("wait");
+        el("cancel-group").hidden=true;
+        for(const name of ["library","unicef","import","history","preview-file"])el(name).disabled=false;
+        el("source-file").disabled=el("copy").disabled;
         el("run-button").disabled = false;
         el("input-file").disabled = false;
         el("style").disabled = false;
