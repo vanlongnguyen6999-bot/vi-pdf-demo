@@ -49,15 +49,6 @@ async function summarize(text,short,note){
   return {summary:await ask(await model.detokenize(ids),false),chunks};
 }
 
-export async function handleText(src,style,note,code=null,signal){
-  const start=performance.now();
-  if(!src || src.length>300000)throw Error("Vui lòng nhập tối đa 300.000 ký tự.");
-  const result=code!==null
-    ? await (await import("./group.mjs?v=1")).runGroup(src,style,1,code,note,signal)
-    : await summarize(src,style==='news_short',note);
-  return {...result,source_text:src,num_pages:1,style,elapsed_sec:(performance.now()-start)/1000,
-    routes:['raw_text'],engine:code!==null?'Qwen2.5-7B · LoRA GRPO · Colab':'Qwen2.5-7B · LoRA GRPO'};
-}
 export async function handle(file,style,note,code=null,signal){
   if(!/\.pdf$/i.test(file.name)||file.size>20*1024*1024)throw Error('Chọn PDF có lớp chữ tối đa 20 MB.');
   const start=performance.now();
